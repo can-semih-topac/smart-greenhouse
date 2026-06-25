@@ -12,6 +12,8 @@ data_large/
 *.pkl
 *.zip
 logs/
+ppo_greenhouse_tensorboard/
+ppo_test_sonuclari.png
 
 # Distribution / packaging
 .Python

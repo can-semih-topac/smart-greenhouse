@@ -499,11 +499,11 @@ M = Model
 # time_steps_per_day = 24 * 4  # how many 15 minute incrementes there are in a day
 
 
-# # noise terms for output measurement
+# # noise terms for output measurement (çıkış ölçümü için gürültü terimleri)
 # mean = 0
 # sd = 0
 
-# # disturbance profile
+# # disturbance profile (bozulma profili)
 # d = np.load("data/disturbances.npy")
 # VIABLE_STARTING_IDX = [0, 1, 3, 4, 5]
 # shuffle(VIABLE_STARTING_IDX)
@@ -516,7 +516,7 @@ M = Model
 #     return nx, nu, nd, ts, time_steps_per_day
 
 
-# def generate_perturbed_p(percentage_perturb: float = 0.1):
+# def generate_perturbed_p(percentage_perturb: float = 0.1): (p için rastgele bir perturbasyon üretir, her parametre için nominal değerin en fazla yüzde 10'u kadar bir perturbasyon ekler.)
 #     # cv = 0.05*np.eye(len(p_true))
 #     # chol = np.linalg.cholesky(cv)
 #     # rand_nums = np.random.randn(len(p_true), 1)
@@ -524,7 +524,7 @@ M = Model
 #     # p_hat[p_hat < 0] = 0    # replace negative vals with zero
 #     # return p_hat[:, 0]
 
-#     # adding a perturbation of max 10% of the nominal value
+#     # adding a perturbation of max 10% of the nominal value (nominal değerin en fazla yüzde 10'u kadar bir perturbasyon ekleyerek)
 #     p_hat = p_true.copy()
 #     for i in range(len(p_hat)):
 #         max_pert = p_hat[i] * percentage_perturb
@@ -532,28 +532,28 @@ M = Model
 #     return p_hat
 
 
-# # generate a range of samples of perturbed parameters
+# # generate a range of samples of perturbed parameters (perturbed parametrelerin bir dizi örneğini oluşturur)
 # p_hat_list = []
 
 
-# def generate_parameters(percentage_perturb: float = 0.1):
+# def generate_parameters(percentage_perturb: float = 0.1): (perturbed parametreleri oluşturur ve p_hat_list'e ekler)
 #     for i in range(20):  # generate 100 randomly purturbed param options
 #         p_hat_list.append(generate_perturbed_p(percentage_perturb))
 
 
-# # accurate dynamics
+# # accurate dynamics (doğru dinamikler)
 # def df_true(x, u, d):
-#     """Get continuous differential equation for state with accurate parameters"""
+#     """Get continuous differential equation for state with accurate parameters""" (doğru parametrelerle durum için sürekli diferansiyel denklemi alınır)
 #     return df(x, u, d, p_true)
 
 
 # def euler_true(x, u, d):
-#     """Get euler equation for state update with accurate parameters"""
+#     """Get euler equation for state update with accurate parameters""" (doğru parametrelerle durum güncellemesi için euler denklemi alınır)
 #     return euler_step(x, u, d, p_true)
 
 
 # def rk4_true(x, u, d):
-#     """Get discrete RK4 difference equation for state with accurate parameters"""
+#     """Get discrete RK4 difference equation for state with accurate parameters""" (doğru parametrelerle durum için ayrık RK4 fark denklemi alınır)
 #     return rk4_step(x, u, d, p_true)
 
 
@@ -563,7 +563,7 @@ M = Model
 
 # # innacurate dynamics
 # def df_perturbed(x, u, d, perturb_list: list[int]):
-#     """Get continuous differential equation with a subset of parameters perturbed."""
+#     """Get continuous differential equation with a subset of parameters perturbed.""" (perturb_list'teki parametrelerin bir alt kümesi bozulmuş sürekli diferansiyel denklemi alınır)
 #     p = p_true.copy()
 #     for idx in perturb_list:
 #         p[idx] = p_hat_list[0][idx]
@@ -571,7 +571,7 @@ M = Model
 
 
 # def euler_perturbed(x, u, d, perturb_list: list[int]):
-#     """Get euler equation for state update with a subset of parameters perturbed"""
+#     """Get euler equation for state update with a subset of parameters perturbed""" (perturb_list'teki parametrelerin bir alt kümesi bozulmuş euler denklemi alınır)
 #     p = p_true.copy()
 #     for idx in perturb_list:
 #         p[idx] = p_hat_list[0][idx]
@@ -579,7 +579,7 @@ M = Model
 
 
 # def rk4_perturbed(x, u, d, perturb_list: list[int]):
-#     """Get discrete RK4 difference equation with a subset of parameters perturbed"""
+#     """Get discrete RK4 difference equation with a subset of parameters perturbed""" (perturb_list'teki parametrelerin bir alt kümesi bozulmuş ayrık RK4 fark denklemi alınır)
 #     p = p_true.copy()
 #     for idx in perturb_list:
 #         p[idx] = p_hat_list[0][idx]
@@ -587,7 +587,7 @@ M = Model
 
 
 # def output_perturbed(x, perturb_list: list[int]):
-#     """Get output equation with a subset of parameters perturbed"""
+#     """Get output equation with a subset of parameters perturbed""" (perturb_list'teki parametrelerin bir alt kümesi bozulmuş çıkış denklemi alınır)
 #     p = p_true.copy()
 #     for idx in perturb_list:
 #         p[idx] = p_hat_list[0][idx]
@@ -621,7 +621,7 @@ M = Model
 # def multi_sample_output(x: cs.SX, n_samples: int) -> cs.SX:
 #     if len(p_hat_list) == 0:
 #         raise RuntimeError(
-#             "P samples must be generated before using multi_sample_output."
+#             "P samples must be generated before using multi_sample_output." (multi_sample_output'u kullanmadan önce P örnekleri oluşturulmalıdır.)
 #         )
 #     y = cs.SX.zeros(x.shape)
 #     for i in range(n_samples):
@@ -654,17 +654,17 @@ M = Model
 
 
 # def euler_learnable(x, u, d, perturb_list, p_learn_tuple: list[tuple[int, cs.SX]]):
-#     """Euler dynamics update with some parameters perturbed, and some learnable."""
+#     """Euler dynamics update with some parameters perturbed, and some learnable.""" (bozulmuş bazı parametrelerle ve bazı öğrenilebilir parametrelerle euler dinamik güncellemesi)
 #     return learnable_func(x, u, d, perturb_list, p_learn_tuple, "euler")
 
 
 # def rk4_learnable(x, u, d, perturb_list, p_learn_tuple: list[tuple[int, cs.SX]]):
-#     """Rk4 dynamics update with some parameters perturbed, and some learnable."""
+#     """Rk4 dynamics update with some parameters perturbed, and some learnable.""" (bozulmuş bazı parametrelerle ve bazı öğrenilebilir parametrelerle rk4 dinamik güncellemesi)
 #     return learnable_func(x, u, d, perturb_list, p_learn_tuple, "rk4")
 
 
 # def output_learnable(x, perturb_list, p_learn_tuple: list[tuple[int, cs.SX]]):
-#     """Output function with some parameters perturbed, and some learnable."""
+#     """Output function with some parameters perturbed, and some learnable.""" (bozulmuş bazı parametrelerle ve bazı öğrenilebilir parametrelerle çıkış fonksiyonu)
 #     if len(p_hat_list) == 0:
 #         raise RuntimeError("P samples must be generated before use.")
 #     p = p_true.copy()

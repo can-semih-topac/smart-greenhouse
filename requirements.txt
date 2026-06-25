@@ -9,3 +9,4 @@ matplotlib==3.9.0
 # extra requirements for ddpg
 torch==2.2.1
 stable-baselines3==2.3.2
+sb3-contrib==2.3.0

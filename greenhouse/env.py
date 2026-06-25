@@ -13,6 +13,7 @@ from utils.brownian_motion import brownian_excursion
 class LettuceGreenHouse(gym.Env[npt.NDArray[np.floating], npt.NDArray[np.floating]]):
     """A lettuce greenhouse environment"""
 
+    # Durum, eylem ve bozucu değişken boyutları
     nx = 4  # number of states
     nu = 3  # number of control inputs
     nd = 4  # number of disturbances
@@ -60,20 +61,18 @@ class LettuceGreenHouse(gym.Env[npt.NDArray[np.floating], npt.NDArray[np.floatin
         """
         super().__init__()
 
-        # get the true parameters of the model, and initialize a storage for disturbance
-        # profiles that will be used in the environment
+        # Modelin gerçek parametreleri ve her bölüm için kullanılacak bozulma profilleri
         p = self.p = Model.get_true_parameters()
         self.disturbance_profiles_all_episodes: list[np.ndarray] = []
 
-        # define the observation and action space
+        # Gözlem ve eylem uzaylarını tanımlıyoruz
         lbx = np.asarray([0.0, 0.0, -273.15, 0.0])
         self.observation_space = Box(lbx, np.inf, (self.nx,), np.float64)
         self.action_space = Box(
             Model.get_u_min(), Model.get_u_max(), (self.nu,), np.float64
         )
 
-        # define the dynamics of the environment - clip states to lower bound as
-        # sometimes the dynamics will produce lower values
+        # Ortam dinamikleri: bazı durumlarda alt sınıra düşebildiği için güvenli kırpma yapıyoruz
         ts = self.ts
         x = cs.MX.sym("x", (self.nx, 1))
         u = cs.MX.sym("u", (self.nu, 1))
@@ -93,7 +92,12 @@ class LettuceGreenHouse(gym.Env[npt.NDArray[np.floating], npt.NDArray[np.floatin
 
             def inner_dynamics(x, u, d):
                 try:
-                    return dynamics_cvodes(x, u, d)
+                    x_next = dynamics_cvodes(x, u, d)
+                    x_next = np.asarray(x_next).reshape(self.nx)
+                    # CVODES bazen NaN/inf üretebiliyor; o durumda güvenli RK4'a düşüyoruz.
+                    if np.all(np.isfinite(x_next)):
+                        return x_next
+                    return dynamics_rk4_fallback(x, u, d)
                 except RuntimeError:
                     return dynamics_rk4_fallback(x, u, d)
 
@@ -106,32 +110,33 @@ class LettuceGreenHouse(gym.Env[npt.NDArray[np.floating], npt.NDArray[np.floatin
 
         def dynamics(x, u, d):
             x_new = np.asarray(inner_dynamics(x, u, d)).reshape(self.nx)
-            return np.maximum(np.asarray(x_new).reshape(self.nx), lbx)
+            # Sayısal taşmaları temizleyip fiziksel alt sınırı koruyoruz.
+            x_new = np.nan_to_num(x_new, nan=lbx, posinf=lbx, neginf=lbx)
+            return np.maximum(x_new, lbx)
 
         self.dynamics = dynamics
 
-        self.c_u = cost_parameters_dict.get(
-            "c_u", np.array([10, 1, 1])
-        )  # penalty on control inputs
-        self.c_y = cost_parameters_dict.get("c_y", 0.0)  # reward on final lettuce yield
+        # Sunumda en kritik kısım: kontrol maliyeti, verim ödülü ve ceza ağırlıkları
+        self.c_u = cost_parameters_dict.get("c_u", np.array([10, 1, 1]))
+        self.c_y = cost_parameters_dict.get("c_y", 0.0)
         self.c_dy = cost_parameters_dict.get(
             "c_dy", 100.0
-        )  # reward on step-wise lettuce yield
+        )
         self.w_y = cost_parameters_dict.get(
             "w_y", np.full(self.nx, 1e5)
-        )  # penatly on constraint violations
+        )
         self.w_du = cost_parameters_dict.get(
             "w_du", np.full(self.nu, 0.0)
-        )  # penatly on control variation constraint violations
+        )
 
         self.yield_step = (
             self.steps_per_day * growing_days - 1
-        )  # the time step at which the yield reward is caclculated
+        )  # Verim ödülünün hesaplandığı son adım
         self.growing_days = growing_days
         self.disturbance_profiles_type = disturbance_profiles_type
         self.noisy_disturbance = noisy_disturbance
         self.testing = testing
-        self._testing_counter = 0  # for deterministic testing
+        self._testing_counter = 0  # Deterministik testte sıradaki gün indexi
         self.clip_action_variation = clip_action_variation
 
     @property
@@ -162,7 +167,7 @@ class LettuceGreenHouse(gym.Env[npt.NDArray[np.floating], npt.NDArray[np.floatin
         self.observation_space.seed(seed)
         self.action_space.seed(seed)
 
-        # set initial condition of the system and initial weight (first output element)
+        # Başlangıç durumunu ve ilk bitki ağırlığını ayarlıyoruz
         self.x = np.array([0.0035, 0.001, 15, 0.008])
         self.previous_lettuce_yield = Model.output(self.x, self.p)[0]
 
@@ -171,8 +176,7 @@ class LettuceGreenHouse(gym.Env[npt.NDArray[np.floating], npt.NDArray[np.floatin
                 options["initial_day"], noise_coeff=options.get("noise_coeff", 1.0)
             )
         else:
-            # randomly shuffle the disturbance data's starting indeces (but do it only once)
-            # and then reset the disturbance profile
+            # Başlangıç günlerini bir kez karıştırıp eğitim/test ayrımını sabitliyoruz
             if not hasattr(self, "TRAIN_VIABLE_STARTING_IDX"):
                 training_percentage = 0.8  # 80% of the valid data is used for training
                 idx = int(np.floor(training_percentage * self.VIABLE_STARTING_IDX.size))
@@ -218,16 +222,17 @@ class LettuceGreenHouse(gym.Env[npt.NDArray[np.floating], npt.NDArray[np.floatin
         y_max = Model.get_output_max(self.current_disturbance)
         y_min = Model.get_output_min(self.current_disturbance)
 
-        # penalize control inputs
+        # Kontrol girdilerini cezalandırıyoruz
         cost += np.dot(self.c_u, action).item()
 
-        # cost step change in lettuce yield
+        # Her adımda ağırlık artışını ödüllendiriyoruz
         cost -= self.c_dy * (y[0] - self.previous_lettuce_yield)
 
-        # penalize constraint violations
+        # Sınır ihlallerine büyük ceza veriyoruz
         cost += np.dot(self.w_y, np.maximum(0, (y_min - y) / (y_max - y_min))).item()
         cost += np.dot(self.w_y, np.maximum(0, (y - y_max) / (y_max - y_min))).item()
         if self.step_counter > 0:
+            # Eylem değişimindeki ani sıçramaları sınırlıyoruz
             cost += np.dot(
                 self.w_du,
                 np.maximum(
@@ -237,7 +242,7 @@ class LettuceGreenHouse(gym.Env[npt.NDArray[np.floating], npt.NDArray[np.floatin
                 ),
             )
 
-        # reward final yield
+        # Final verim ödülü
         if self.step_counter == self.yield_step:
             cost -= self.c_y * y[0]
 
@@ -258,25 +263,31 @@ class LettuceGreenHouse(gym.Env[npt.NDArray[np.floating], npt.NDArray[np.floatin
         tuple
             The new state of the environment, the reward, whether the episode is truncated, whether the episode is terminated, and an empty dictionary.
         """
+        # Ajanın gönderdiği eylemi NumPy dizisine çevirip boyutunu sabitliyoruz
         u = np.asarray(action).reshape(self.nu)
         assert self.action_space.contains(u), f"Invalid action in `step`: {u}."
         if self.clip_action_variation:
+            # Eylem değişimi bir önceki adıma göre limitleri aşmasın
             u = np.clip(
                 u,
                 self.previous_action - self.du_lim,
                 self.previous_action + self.du_lim,
             )
         x = self.x
+        # Mevcut durumda alınacak anlık maliyeti hesaplıyoruz
         r = float(self.get_stage_cost(x, u))
+        # O anki dış koşulları alıp sistemin bir sonraki durumunu hesaplıyoruz
         d = self.current_disturbance
         x_new = np.asarray(self.dynamics(x, u, d)).reshape(self.nx)
         assert self.observation_space.contains(
             x_new
         ), f"Invalid next state in `step` {x_new} with (x,u,d)=({x},{u},{d})."
 
+        # Bir sonraki adımda kullanılacak geçmiş bilgileri güncelliyoruz
         self.previous_lettuce_yield = Model.output(x, self.p)[0]
         self.previous_action = u
         self.x = x_new.copy()
+        # Son adıma gelindiyse bölüm zaman aşımı ile bitiyor
         truncated = self.step_counter == self.yield_step
         self.step_counter += 1
         return x_new, r, truncated, False, {}
@@ -360,7 +371,7 @@ class LettuceGreenHouse(gym.Env[npt.NDArray[np.floating], npt.NDArray[np.floatin
         -------
         np.ndarray
             The disturbance profile."""
-        # disturbance data has 324 days
+        # Veri setinde toplam 324 gün var; taşmayı engelliyoruz
         if initial_day + num_days > 324:
             raise ValueError(
                 "The requested initial day and length of the disturbance profile exceeds the data available."
@@ -395,7 +406,7 @@ class LettuceGreenHouse(gym.Env[npt.NDArray[np.floating], npt.NDArray[np.floatin
         noise_width = noise_scaling * (
             np.max(nominal_disturbance, axis=1) - np.min(nominal_disturbance, axis=1)
         )
-        # radiation noise done seperately with Brownian excursion
+        # Radyasyon ve sıcaklık için Brownian excursion ile yumuşak gürültü ekliyoruz
         non_zero_mask = nominal_disturbance[0] > 0.5
         diff_array = np.diff(
             non_zero_mask.astype(int)
